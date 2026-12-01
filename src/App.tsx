@@ -176,11 +176,35 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
   }, [records, selectedDate])
 
   function toggleHabit(id: number) {
-    setRecords(prev => ({
-      ...prev,
-      [selectedDate]: { ...(prev[selectedDate] || {}), [id]: !(prev[selectedDate]?.[id]) },
-    }))
+  const isCompleting = !records[selectedDate]?.[id]
+
+  if (isCompleting) {
+    try {
+      const audio = new AudioContext()
+      const oscillator = audio.createOscillator()
+      const volume = audio.createGain()
+
+      oscillator.type = 'sine'
+      oscillator.frequency.value = 1050
+      volume.gain.setValueAtTime(0.0001, audio.currentTime)
+      volume.gain.exponentialRampToValueAtTime(0.05, audio.currentTime + 0.005)
+      volume.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.06)
+
+      oscillator.connect(volume)
+      volume.connect(audio.destination)
+      oscillator.start()
+      oscillator.stop(audio.currentTime + 0.06)
+      oscillator.onended = () => { void audio.close() }
+    } catch {
+      // Sound is optional
+    }
   }
+
+  setRecords(prev => ({
+    ...prev,
+    [selectedDate]: { ...(prev[selectedDate] || {}), [id]: !prev[selectedDate]?.[id] },
+  }))
+}
 
   function addHabit() {
     if (!newHabit.trim()) return
