@@ -443,17 +443,20 @@ useEffect(() => { localStorage.setItem('ibadah-period-records', JSON.stringify(p
     type="button"
     onClick={() => togglePeriod(habit.id)}
     style={{
-      padding: '5px 9px',
-      borderRadius: 20,
+      width: 18,
+      height: 18,
+      minWidth: 18,
+      padding: 0,
+      borderRadius: '50%',
       border: '1px solid #f0b6d0',
-      background: periodRecords[selectedDate]?.[habit.id] ? '#fce7f3' : '#fff7fa',
-      color: '#be5184',
-      fontSize: 11,
+      background: periodRecords[selectedDate]?.[habit.id] ? '#e5485d' : '#f8dce0',
+      color: 'transparent',
+      fontSize: 0,
       cursor: 'pointer',
       fontWeight: 600,
     }}
   >
-    {periodRecords[selectedDate]?.[habit.id] ? 'Period ✓' : 'Period'}
+
   </button>
 )}
   <input className="habit-time" type="time" aria-label="Activity time" value={habitTimes[habit.id] || ''} onChange={e => setHabitTimes(prev => ({ ...prev, [habit.id]: e.target.value }))} />
