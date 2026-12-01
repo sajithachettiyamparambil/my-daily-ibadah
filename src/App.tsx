@@ -120,6 +120,8 @@ function App() {
 })
 
 const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStore('ibadah-records', {}))
+const [periodRecords, setPeriodRecords] = useState<Record<string, Record<number, boolean>>>(() => readStore('ibadah-period-records', {}))
+
   const [habitTimes, setHabitTimes] = useState<Record<number, string>>(() => ({ ...initialHabitTimes, ...readStore<Record<number, string>>('ibadah-habit-times', {}) }))
   const [selectedDate, setSelectedDate] = useState(localDate())
   const [tab, setTab] = useState('Today')
@@ -145,7 +147,9 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
 
   useEffect(() => { localStorage.setItem('ibadah-habits', JSON.stringify(habits)) }, [habits])
   useEffect(() => { localStorage.setItem('ibadah-records', JSON.stringify(records)) }, [records])
-  useEffect(() => { localStorage.setItem('ibadah-habit-times', JSON.stringify(habitTimes)) }, [habitTimes])
+ 
+useEffect(() => { localStorage.setItem('ibadah-period-records', JSON.stringify(periodRecords)) }, [periodRecords])
+ useEffect(() => { localStorage.setItem('ibadah-habit-times', JSON.stringify(habitTimes)) }, [habitTimes])
   useEffect(() => { localStorage.setItem('ibadah-ramadan', JSON.stringify(ramadanMode)) }, [ramadanMode])
   useEffect(() => { localStorage.setItem('ibadah-quran', JSON.stringify(quranEntries)) }, [quranEntries])
   useEffect(() => { localStorage.setItem('ibadah-duas', JSON.stringify(duas)) }, [duas])
@@ -156,8 +160,9 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
   const isFriday = dateObject.getDay() === 5
   const visibleHabits = habits.filter(h => h.frequency === 'daily' || (h.frequency === 'friday' && isFriday) || (h.frequency === 'ramadan' && ramadanMode))
   const todayRecord = records[selectedDate] || {}
-  const completed = visibleHabits.filter(h => todayRecord[h.id]).length
-  const progress = visibleHabits.length ? Math.round(completed / visibleHabits.length * 100) : 0
+  const eligibleHabits = visibleHabits.filter(h => !periodRecords[selectedDate]?.[h.id])
+  const completed = eligibleHabits.filter(h => todayRecord[h.id]).length
+  const progress = eligibleHabits.length ? Math.round(completed / eligibleHabits.length * 100) : 0
   const todayQuran = quranEntries.filter(entry => entry.date === selectedDate)
   const totalPages = quranEntries.reduce((sum, entry) => sum + entry.pages, 0)
   const todayReflection = reflection[selectedDate] || { grateful: '', good: '', improve: '' }
@@ -166,14 +171,14 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
     const start = new Date(`${selectedDate}T12:00:00`)
     start.setDate(start.getDate() - 6)
     return Object.entries(records).filter(([date]) => date >= localDate(start) && date <= selectedDate)
-      .reduce((sum, [, record]) => sum + Object.values(record).filter(Boolean).length, 0)
-  }, [records, selectedDate])
+      .reduce((sum, [date, record]) => sum + Object.entries(record).filter(([id, done]) => done && !periodRecords[date]?.[Number(id)]).length, 0)
+  }, [records, periodRecords, selectedDate])
 
   const monthlyCount = useMemo(() => {
     const month = selectedDate.slice(0, 7)
     return Object.entries(records).filter(([date]) => date.startsWith(month))
-      .reduce((sum, [, record]) => sum + Object.values(record).filter(Boolean).length, 0)
-  }, [records, selectedDate])
+      .reduce((sum, [date, record]) => sum + Object.entries(record).filter(([id, done]) => done && !periodRecords[date]?.[Number(id)]).length, 0)
+  }, [records, periodRecords, selectedDate])
 
   function toggleHabit(id: number) {
   const isCompleting = !records[selectedDate]?.[id]
@@ -199,12 +204,31 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
       // Sound is optional
     }
   }
-
+  setPeriodRecords(prev => ({
+    ...prev,
+    [selectedDate]: { ...(prev[selectedDate] || {}), [id]: false },
+  }))
   setRecords(prev => ({
     ...prev,
     [selectedDate]: { ...(prev[selectedDate] || {}), [id]: !prev[selectedDate]?.[id] },
-  }))
+   }))
 }
+
+  function togglePeriod(id: number) {
+    const isPeriod = !periodRecords[selectedDate]?.[id]
+
+    setPeriodRecords(prev => ({
+      ...prev,
+      [selectedDate]: { ...(prev[selectedDate] || {}), [id]: isPeriod },
+    }))
+
+    if (isPeriod) {
+      setRecords(prev => ({
+        ...prev,
+        [selectedDate]: { ...(prev[selectedDate] || {}), [id]: false },
+      }))
+    }
+  }
 
   function addHabit() {
     if (!newHabit.trim()) return
@@ -366,7 +390,7 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
                 day.setDate(monday.getDate() + i)
                 const key = localDate(day)
                 const chosen = selectedDate === key
-                const count = Object.values(records[key] || {}).filter(Boolean).length
+                const count = Object.entries(records[key] || {}).filter(([id, done]) => done && !periodRecords[key]?.[Number(id)]).length
                 return (
                   <button
                     className="week-day" key={key}
@@ -404,7 +428,7 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
                 </div>
               </div>
               <div className="card">
-                <div className="section-head"><h3>Daily checklist</h3><span className="muted">{completed}/{visibleHabits.length}</span></div>
+                <div className="section-head"><h3>Daily checklist</h3><span className="muted">{completed}/{eligibleHabits.length}</span></div>
                 {categories.map(category => {
                   const group = visibleHabits.filter(h => h.category === category)
                   if (!group.length) return null
@@ -413,7 +437,26 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
                     {group.map(habit => <div className="habit" key={habit.id}>
                       <button aria-label={`Mark ${habit.name}`} className={`check ${todayRecord[habit.id] ? 'done' : ''}`} onClick={() => toggleHabit(habit.id)}>{todayRecord[habit.id] ? '✓' : ''}</button>
                       <span className={`habit-name ${todayRecord[habit.id] ? 'done' : ''}`}>{habit.name}</span>
-                      <input className="habit-time" type="time" aria-label="Activity time" value={habitTimes[habit.id] || ''} onChange={e => setHabitTimes(prev => ({ ...prev, [habit.id]: e.target.value }))} />
+                    
+{(category === categories[0] || category === categories[1]) && (
+  <button
+    type="button"
+    onClick={() => togglePeriod(habit.id)}
+    style={{
+      padding: '5px 9px',
+      borderRadius: 20,
+      border: '1px solid #f0b6d0',
+      background: periodRecords[selectedDate]?.[habit.id] ? '#fce7f3' : '#fff7fa',
+      color: '#be5184',
+      fontSize: 11,
+      cursor: 'pointer',
+      fontWeight: 600,
+    }}
+  >
+    {periodRecords[selectedDate]?.[habit.id] ? 'Period ✓' : 'Period'}
+  </button>
+)}
+  <input className="habit-time" type="time" aria-label="Activity time" value={habitTimes[habit.id] || ''} onChange={e => setHabitTimes(prev => ({ ...prev, [habit.id]: e.target.value }))} />
                       {habit.frequency !== 'daily' && <span className="small-tag">{habit.frequency}</span>}
                       <button className="btn danger" style={{ padding: '5px 8px', fontSize: 11 }} onClick={() => setHabits(prev => prev.filter(h => h.id !== habit.id))}>×</button>
                     </div>)}
@@ -516,7 +559,7 @@ const [records, setRecords] = useState<Record<string, DayRecord>>(() => readStor
             <div className="card"><h3>This month</h3><div className="counter-number">{monthlyCount}</div><p className="muted">Habit check-ins during {dateObject.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</p></div>
           </div>
           <div className="card"><h3>Daily check-ins — last 7 days</h3><div className="report-bars">
-            {Array.from({ length: 7 }, (_, i) => { const d = new Date(`${selectedDate}T12:00:00`); d.setDate(d.getDate() - (6 - i)); const key = localDate(d); const count = Object.values(records[key] || {}).filter(Boolean).length; const max = Math.max(1, habits.filter(h => h.frequency === 'daily').length); return <div className="report-bar" key={key} style={{ height: `${Math.max(4, Math.min(100, count / max * 100))}%` }} title={`${key}: ${count} check-ins`}><span>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span></div> })}
+            {Array.from({ length: 7 }, (_, i) => { const d = new Date(`${selectedDate}T12:00:00`); d.setDate(d.getDate() - (6 - i)); const key = localDate(d); const count = Object.entries(records[key] || {}).filter(([id, done]) => done && !periodRecords[key]?.[Number(id)]).length; const max = Math.max(1, habits.filter(h => h.frequency === 'daily').length); return <div className="report-bar" key={key} style={{ height: `${Math.max(4, Math.min(100, count / max * 100))}%` }} title={`${key}: ${count} check-ins`}><span>{d.toLocaleDateString(undefined, { weekday: 'short' })}</span></div> })}
           </div><p className="muted" style={{ marginTop: 32 }}>These reports count completed checklist items. They are a personal reflection tool, not a measure of your worth or faith.</p></div>
         </div>}
 
